@@ -11,7 +11,7 @@
     <NoWarn>$(NoWarn);MCPEXP005</NoWarn>
     <AssemblyName>ravendb-mcp</AssemblyName>
     <PackageId>RavenDB.Mcp</PackageId>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <Authors>RavenDB</Authors>
     <Description>Read-only MCP diagnostics server for RavenDB.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
