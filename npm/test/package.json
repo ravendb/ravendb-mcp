@@ -1,5 +1,5 @@
 {
-  "name": "ravendb-mcp-mcpb-smoke-test",
+  "name": "ravendb-mcp-npm-smoke-test",
   "private": true,
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0"
