@@ -1,5 +1,6 @@
 {
   "name": "ravendb-mcp",
+  "displayName": "RavenDB",
   "description": "Read-only MCP diagnostics server for RavenDB.",
   "version": "1.1.0",
   "author": {
@@ -9,6 +10,10 @@
   "homepage": "https://ravendb.net",
   "repository": "https://github.com/ravendb/ravendb-mcp",
   "license": "MIT",
+  "icon": "./icon.png",
+  "documentationUrl": "https://github.com/ravendb/ravendb-mcp#readme",
+  "supportUrl": "https://github.com/ravendb/ravendb-mcp/issues",
+  "privacyPolicyUrl": "https://github.com/ravendb/ravendb-mcp/blob/main/PRIVACY.md",
   "keywords": [
     "ravendb",
     "mcp",
@@ -40,7 +45,7 @@
   "mcpServers": {
     "ravendb": {
       "command": "npx",
-      "args": ["-y", "@ravendb/mcp"],
+      "args": ["-y", "@ravendb/mcp@1.1.0"],
       "env": {
         "RAVENDB_URLS": "${user_config.RAVENDB_URLS}",
         "RAVENDB_CERTIFICATE_PATH": "${user_config.RAVENDB_CERTIFICATE_PATH}",
