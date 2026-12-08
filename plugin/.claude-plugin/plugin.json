@@ -2,7 +2,7 @@
   "name": "ravendb-mcp",
   "displayName": "RavenDB",
   "description": "Read-only MCP diagnostics server for RavenDB.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": {
     "name": "RavenDB",
     "url": "https://ravendb.net"
@@ -45,7 +45,7 @@
   "mcpServers": {
     "ravendb": {
       "command": "npx",
-      "args": ["-y", "@ravendb/mcp@1.1.0"],
+      "args": ["-y", "@ravendb/mcp@1.1.1"],
       "env": {
         "RAVENDB_URLS": "${user_config.RAVENDB_URLS}",
         "RAVENDB_CERTIFICATE_PATH": "${user_config.RAVENDB_CERTIFICATE_PATH}",
