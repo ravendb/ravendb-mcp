@@ -147,7 +147,8 @@ jobs:
         working-directory: npm
         run: npm pack --dry-run
 
-  mcpb:
+  # Runs the launcher against a real binary and a real RavenDB, the way `npx @ravendb/mcp` does.
+  npm-e2e:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -162,39 +163,26 @@ jobs:
         with:
           node-version: 20
 
-      - name: Manifest and launcher checks
-        run: |
-          node --check mcpb/server/cli.js
-          node -e "JSON.parse(require('fs').readFileSync('mcpb/manifest.json','utf8'))"
-
       - name: Start RavenDB
         run: |
-          docker run --rm --detach \
-            --name ravendb-mcpb-test \
-            --publish 8080:8080 \
-            --env RAVEN_ServerUrl=http://0.0.0.0:8080 \
-            --env RAVEN_PublicServerUrl=http://localhost:8080 \
-            --env RAVEN_Setup_Mode=None \
-            --env RAVEN_Security_UnsecuredAccessAllowed=PublicNetwork \
-            --env RAVEN_License_Eula_Accepted=true \
-            ravendb/ravendb:7.2-latest
+          docker run --rm --detach             --name ravendb-npm-e2e             --publish 8080:8080             --env RAVEN_ServerUrl=http://0.0.0.0:8080             --env RAVEN_PublicServerUrl=http://localhost:8080             --env RAVEN_Setup_Mode=None             --env RAVEN_Security_UnsecuredAccessAllowed=PublicNetwork             --env RAVEN_License_Eula_Accepted=true             ravendb/ravendb:7.2-latest
           for i in {1..60}; do
             if curl --fail --silent http://127.0.0.1:8080/setup/alive > /dev/null; then exit 0; fi
             sleep 1
           done
           exit 1
 
-      - name: Build the linux-x64 binary into the bundle layout
-        run: dotnet publish src/RavenDB.Mcp/RavenDB.Mcp.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -o mcpb/server/bin/linux-x64
+      - name: Build the linux-x64 binary into the platform package layout
+        run: dotnet publish src/RavenDB.Mcp/RavenDB.Mcp.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -o artifacts/e2e/@ravendb/mcp-linux-x64/bin
 
-      - name: Strip the exec bit to verify the launcher restores it (a zip may not preserve it)
-        run: chmod -x mcpb/server/bin/linux-x64/ravendb-mcp
+      - name: Strip the exec bit to verify the launcher restores it
+        run: chmod -x artifacts/e2e/@ravendb/mcp-linux-x64/bin/ravendb-mcp
 
-      - name: Install smoke-test dependencies
-        working-directory: mcpb/test
+      - name: Install end-to-end test dependencies
+        working-directory: npm/test
         run: npm install
 
-      - name: MCPB launcher smoke test (Linux)
-        run: node mcpb/test/e2e-smoke.mjs
+      - name: npm launcher end-to-end test
+        run: NODE_PATH="$PWD/artifacts/e2e" node npm/test/e2e.mjs
         env:
           RAVENDB_URLS: http://localhost:8080

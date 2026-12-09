@@ -1,20 +1,26 @@
-// CI smoke test for the MCPB launcher, using the official MCP client SDK. A green run proves the
-// launcher (server/cli.js) finds and execs the bundled binary, the stdio transport works, and the
-// native library (libzstd) self-extracts on this OS/arch -- because list_databases goes through the
-// typed RavenDB client. Requires a RavenDB reachable at RAVENDB_URLS and a binary staged at
-// server/bin/<rid>/.
+// End-to-end test for the npm launcher, using the official MCP client SDK. A green run proves the
+// launcher finds and runs the platform binary, the stdio transport works, and the native library
+// (libzstd) self-extracts on this OS/arch, because list_databases goes through the typed RavenDB
+// client.
+//
+//   node npm/test/e2e.mjs [path/to/cli.js]
+//
+// The launcher defaults to npm/bin/cli.js. It resolves the platform package through Node's module
+// lookup, so point NODE_PATH at the folder that holds @ravendb/mcp-<os>-<cpu>. Requires a RavenDB
+// reachable at RAVENDB_URLS.
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const RAVENDB_URLS = process.env.RAVENDB_URLS || 'http://localhost:8080';
+const launcher = process.argv[2] || 'npm/bin/cli.js';
 
 const transport = new StdioClientTransport({
   command: process.execPath, // node
-  args: ['mcpb/server/cli.js'], // the bundled launcher
+  args: [launcher],
   env: { ...process.env, RAVENDB_URLS },
 });
-const client = new Client({ name: 'mcpb-ci-smoke', version: '1.0.0' });
+const client = new Client({ name: 'npm-launcher-e2e', version: '1.0.0' });
 
 try {
   await client.connect(transport); // performs the MCP initialize handshake
@@ -29,7 +35,7 @@ try {
   if (result.isError) throw new Error(`list_databases failed: ${JSON.stringify(result.content).slice(0, 300)}`);
   console.log('list_databases OK: launcher exec, typed client, and native library all work');
 
-  console.log('\nMCPB launcher smoke test passed.');
+  console.log('\nnpm launcher end-to-end test passed.');
   await client.close();
   process.exit(0);
 } catch (err) {

@@ -27,10 +27,10 @@ const edits = [
   ['.mcp/server.json', new RegExp(`"${cur}"`, 'g'), `"${next}"`],
   ['npm/package.json', new RegExp(`"${cur}"`, 'g'), `"${next}"`],
   ['INSTALL.md', new RegExp(`(RavenDB\\.Mcp@)${cur}`, 'g'), `$1${next}`],
-  ['mcpb/manifest.json', new RegExp(`"${cur}"`, 'g'), `"${next}"`],
-  // Drives the `/plugin install` path the README recommends, so a stale version here ships a
-  // plugin pointing at the previous release.
-  ['.claude-plugin/plugin.json', new RegExp(`"${cur}"`, 'g'), `"${next}"`],
+  // Read by `/plugin install` and the Claude directory. `version` tells installed copies an update
+  // exists, and the `@ravendb/mcp@<version>` pin (the directory rejects an unpinned npx) decides
+  // which server they run, so both move together.
+  ['plugin/.claude-plugin/plugin.json', new RegExp(`(["@])${cur}"`, 'g'), `$1${next}"`],
 ];
 
 let total = 0;
@@ -49,9 +49,8 @@ for (const [path, re, repl] of edits) {
 console.log(`\n${current} -> ${next}  (${total} fields updated).`);
 
 // The list above is hand-maintained, so it goes stale the moment someone adds a manifest that
-// carries a version. `.claude-plugin/plugin.json` sat outside it for four releases and only stayed
-// correct because it happened to get edited by hand. Sweep the tracked files afterwards and name
-// anything still on the old version, so the next omission is loud instead of silent.
+// carries a version. Sweep the tracked files afterwards and name anything still on the old
+// version, so the next omission is loud instead of silent.
 const tracked = execFileSync('git', ['ls-files'], { encoding: 'utf8' }).split('\n').filter(Boolean);
 const stale = tracked.filter((path) => {
   if (path === 'scripts/set-version.mjs' || !existsSync(path)) return false;

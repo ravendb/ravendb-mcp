@@ -1,13 +1,8 @@
 # Releasing
 
 1. Bump the version with `node scripts/set-version.mjs <version>`, then open a PR and merge it.
-2. Run the release steps in order:
-   1. Build & GitHub Release
-   2. Publish NuGet
-   3. Publish npm: `node scripts/release-npm.mjs`
-   4. Publish MCP Registry
+2. Run the **Release** workflow from `main`. It publishes NuGet, npm, the GitHub release, and the MCP
+   Registry, and can be re-run if it fails halfway. Tick **dry run** to build and test only.
 
-Step 3 has to run on Linux or macOS, from WSL or a container with the .NET SDK and Node. npm records
-each file's mode from disk and `chmod` is a no-op on Windows, so a Windows-staged package ships
-`bin/ravendb-mcp` without the executable bit and `npx -y @ravendb/mcp` fails with `EACCES`. Staging
-refuses to run on such a host.
+One-time setup: the `NUGET_API_KEY` secret, and `release.yml` as a trusted publisher on npmjs.com for
+`@ravendb/mcp` and its five platform packages.

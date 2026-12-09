@@ -1,0 +1,226 @@
+name: Release
+
+# One run takes main to a published release: NuGet, npm, the GitHub release, the MCP Registry, and
+# the latest-release branch that plugin installs follow. Each publishing step skips what is already
+# out, so a run that failed halfway can be started again.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build, stage and test only. Publishes nothing.
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write # GitHub release and the latest-release branch
+  id-token: write # npm trusted publishing, MCP Registry login, attestations
+  attestations: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Releases run from main
+        if: ${{ !inputs.dry_run && github.ref != 'refs/heads/main' }}
+        run: |
+          echo "::error::Run the release from main. Other branches can only do a dry run."
+          exit 1
+
+      # Full history, so the push that moves latest-release can be checked as a fast-forward.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: true
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Verify version sync
+        id: v
+        shell: pwsh
+        run: |
+          $csproj = [xml](Get-Content src/RavenDB.Mcp/RavenDB.Mcp.csproj)
+          $version = ($csproj.Project.PropertyGroup | Where-Object { $_.Version }).Version
+          $server = Get-Content .mcp/server.json -Raw | ConvertFrom-Json
+          $npm = Get-Content npm/package.json -Raw | ConvertFrom-Json
+          $plugin = Get-Content plugin/.claude-plugin/plugin.json -Raw | ConvertFrom-Json
+          $bad = @()
+          if ($server.version -ne $version) { $bad += "server.json=$($server.version)" }
+          foreach ($p in $server.packages) { if ($p.version -ne $version) { $bad += "server.json[$($p.registryType)]=$($p.version)" } }
+          if ($npm.version -ne $version) { $bad += "npm=$($npm.version)" }
+          foreach ($d in $npm.optionalDependencies.PSObject.Properties) { if ($d.Value -ne $version) { $bad += "npm[$($d.Name)]=$($d.Value)" } }
+          if ($plugin.version -ne $version) { $bad += "plugin=$($plugin.version)" }
+          # The plugin runs the npm package at an exact version, which has to be this release.
+          $pin = $plugin.mcpServers.ravendb.args | Where-Object { $_ -like '@ravendb/mcp*' } | Select-Object -First 1
+          if ("$pin" -ne "@ravendb/mcp@$version") { $bad += "plugin npx=$pin" }
+          if ($bad.Count -gt 0) { Write-Error "Version mismatch (csproj=$version): $($bad -join '; ')"; exit 1 }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      # One version, one commit. A version that is already tagged elsewhere needs a bump, not a
+      # second build under the same number.
+      - name: Version is not released from another commit
+        if: ${{ !inputs.dry_run }}
+        env:
+          TAG: v${{ steps.v.outputs.version }}
+        run: |
+          set -euo pipefail
+          tagged="$(git rev-parse --verify --quiet "refs/tags/${TAG}^{commit}" || true)"
+          if [ -n "$tagged" ] && [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::${TAG} is already tagged at ${tagged}. Bump the version to release this commit."
+            exit 1
+          fi
+
+      - name: Pack NuGet
+        run: dotnet pack src/RavenDB.Mcp/RavenDB.Mcp.csproj -c Release -o artifacts/nuget
+
+      - name: Build self-contained executables
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($rid in @('win-x64', 'win-arm64', 'linux-x64', 'osx-x64', 'osx-arm64')) {
+            dotnet publish src/RavenDB.Mcp/RavenDB.Mcp.csproj -c Release -r $rid --self-contained true -p:PublishSingleFile=true -o "artifacts/publish/$rid"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($rid.StartsWith('win-')) {
+              Compress-Archive -Path "artifacts/publish/$rid/*" -DestinationPath "artifacts/ravendb-mcp-$rid.zip" -Force
+            } else {
+              tar -czf "artifacts/ravendb-mcp-$rid.tar.gz" -C "artifacts/publish/$rid" .
+            }
+          }
+
+      - name: Stage npm packages
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: node npm/scripts/build-platform-packages.mjs --version "$VERSION" --publish-dir artifacts/publish --out npm/dist
+
+      - name: Start RavenDB
+        run: |
+          docker run --rm --detach \
+            --name ravendb-release-e2e \
+            --publish 8080:8080 \
+            --env RAVEN_ServerUrl=http://0.0.0.0:8080 \
+            --env RAVEN_PublicServerUrl=http://localhost:8080 \
+            --env RAVEN_Setup_Mode=None \
+            --env RAVEN_Security_UnsecuredAccessAllowed=PublicNetwork \
+            --env RAVEN_License_Eula_Accepted=true \
+            ravendb/ravendb:7.2-latest
+          for i in {1..60}; do
+            if curl --fail --silent http://127.0.0.1:8080/setup/alive > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+
+      - name: Install end-to-end test dependencies
+        working-directory: npm/test
+        run: npm install
+
+      # Runs the staged launcher and the staged linux-x64 package, the files npm is about to get.
+      - name: End-to-end test the staged npm packages
+        run: NODE_PATH="$PWD/npm/dist" node npm/test/e2e.mjs npm/dist/@ravendb/mcp/bin/cli.js
+        env:
+          RAVENDB_URLS: http://localhost:8080
+
+      - name: Checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-ChildItem artifacts -File | Sort-Object Name | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
+          } | Set-Content artifacts/checksums.txt
+
+      - name: Attest build provenance
+        if: ${{ !inputs.dry_run }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            artifacts/ravendb-mcp-*.zip
+            artifacts/ravendb-mcp-*.tar.gz
+            artifacts/nuget/*.nupkg
+
+      - name: Publish NuGet
+        if: ${{ !inputs.dry_run }}
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: dotnet nuget push "artifacts/nuget/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+      # No token: npm trusts this workflow for each @ravendb/mcp package (see RELEASING.md).
+      - name: Publish npm
+        run: |
+          set -euo pipefail
+          required=11.5.1
+          current="$(npm --version)"
+          if [ "$(printf '%s\n' "$required" "$current" | sort -V | head -n1)" != "$required" ]; then
+            echo "::error::npm $current is too old for trusted publishing, which needs $required or newer."
+            exit 1
+          fi
+          node scripts/release-npm.mjs --skip-build ${{ inputs.dry_run && '--dry-run' || '' }}
+
+      # Tagged at the commit this run built, not at whatever main points to by now.
+      - name: Create GitHub release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.v.outputs.version }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "Release $TAG already exists."
+            exit 0
+          fi
+          gh release create "$TAG" \
+            artifacts/ravendb-mcp-*.zip \
+            artifacts/ravendb-mcp-*.tar.gz \
+            artifacts/checksums.txt \
+            --target "$GITHUB_SHA" \
+            --generate-notes
+
+      # The MCP Registry checks that both packages exist, and NuGet takes a few minutes to index.
+      - name: Wait for NuGet and npm to serve the version
+        if: ${{ !inputs.dry_run }}
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          set -euo pipefail
+          for i in {1..60}; do
+            if curl --fail --silent --output /dev/null "https://api.nuget.org/v3-flatcontainer/ravendb.mcp/${VERSION}/ravendb.mcp.nuspec" \
+              && npm view "@ravendb/mcp@${VERSION}" version > /dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::NuGet or npm does not serve ${VERSION} after 30 minutes."
+          exit 1
+
+      - name: Publish MCP Registry
+        if: ${{ !inputs.dry_run }}
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          set -euo pipefail
+          if curl --fail --silent --output /dev/null "https://registry.modelcontextprotocol.io/v0/servers/io.github.ravendb%2Fravendb-mcp/versions/${VERSION}"; then
+            echo "The MCP Registry already serves ${VERSION}."
+            exit 0
+          fi
+          version=v1.8.0
+          sha256=1370446bbe74d562608e8005a6ccce02d146a661fbd78674e11cc70b9618d6cf
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/download/${version}/mcp-publisher_linux_amd64.tar.gz" -o mcp-publisher.tar.gz
+          echo "${sha256}  mcp-publisher.tar.gz" | sha256sum -c -
+          tar -xzf mcp-publisher.tar.gz mcp-publisher
+          cp .mcp/server.json ./server.json
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish
+
+      # Plugin installs and the Claude directory listing follow this branch. It moves last, once npm
+      # serves the version the plugin pins. A plain push, so anything but a fast-forward fails loudly.
+      - name: Point latest-release at this release
+        if: ${{ !inputs.dry_run }}
+        run: git push origin "${GITHUB_SHA}:refs/heads/latest-release"
