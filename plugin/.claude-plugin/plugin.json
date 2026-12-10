@@ -2,7 +2,7 @@
   "name": "ravendb-mcp",
   "displayName": "RavenDB",
   "description": "Read-only RavenDB diagnostics, plus RavenDB knowledge for your agent: data modeling, indexes, RQL, and client APIs.",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "author": {
     "name": "RavenDB",
     "url": "https://ravendb.net"
@@ -45,7 +45,7 @@
   "mcpServers": {
     "ravendb": {
       "command": "npx",
-      "args": ["-y", "@ravendb/mcp@1.1.1"],
+      "args": ["-y", "@ravendb/mcp@1.1.2"],
       "env": {
         "RAVENDB_URLS": "${user_config.RAVENDB_URLS}",
         "RAVENDB_CERTIFICATE_PATH": "${user_config.RAVENDB_CERTIFICATE_PATH}",
