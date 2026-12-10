@@ -2,6 +2,15 @@
 
 Read-only diagnostics for RavenDB. Point it at a cluster and your agent can inspect cluster, database, index, task, storage, and performance state, read documents, and run read-only queries, across 21 tools. There are no write, patch, or delete tools.
 
+## Install
+
+In Claude Code:
+
+```
+/plugin marketplace add ravendb/ravendb-mcp
+/plugin install ravendb-mcp@ravendb
+```
+
 ## Setup
 
 Enabling the plugin asks for:
