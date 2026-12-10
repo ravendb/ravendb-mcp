@@ -4,6 +4,7 @@
     "name": "RavenDB",
     "url": "https://ravendb.net"
   },
+  "description": "Official RavenDB plugins: diagnostics and RavenDB knowledge for your AI agent.",
   "plugins": [
     {
       "name": "ravendb-mcp",
@@ -13,7 +14,7 @@
         "path": "plugin",
         "ref": "latest-release"
       },
-      "description": "Read-only MCP diagnostics server for RavenDB: inspect cluster, database, index, query, task, storage, and performance state across 21 read-only tools.",
+      "description": "Read-only RavenDB diagnostics, plus RavenDB knowledge for your agent: data modeling, indexes, RQL, and client APIs.",
       "category": "database"
     }
   ]
